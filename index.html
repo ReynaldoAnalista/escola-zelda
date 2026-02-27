@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Escola Zelda AAA ULTRA</title>
+  <style>
+    html, body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: 'Courier New', monospace;
+    }
+    canvas { display: block; }
+
+    #hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      color: white;
+      font-size: 14px;
+      font-family: 'Courier New', monospace;
+      text-shadow: 2px 2px 0 #000;
+      pointer-events: none;
+    }
+
+    #instructions {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      color: white;
+      font-size: 12px;
+      font-family: 'Courier New', monospace;
+      text-shadow: 1px 1px 0 #000;
+      text-align: right;
+      pointer-events: none;
+      background: rgba(0,0,0,0.4);
+      padding: 8px 12px;
+      border-radius: 6px;
+    }
+
+    #mobile {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      z-index: 10;
+    }
+    .btn {
+      width: 56px;
+      height: 56px;
+      background: rgba(255,255,255,0.25);
+      border: 2px solid rgba(255,255,255,0.5);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 20px;
+      user-select: none;
+      cursor: pointer;
+    }
+    .btn:active { background: rgba(255,255,255,0.5); }
+  </style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="scene-label">🌳 Área Externa</div>
+</div>
+
+<div id="instructions">
+  WASD / Setas: Mover<br>
+  SHIFT: Correr
+</div>
+
+<div id="mobile">
+  <div class="btn" data-key="a">◀</div>
+  <div class="btn" data-key="w">▲</div>
+  <div class="btn" data-key="s">▼</div>
+  <div class="btn" data-key="d">▶</div>
+</div>
+
+<script>
+// ─── SETUP ────────────────────────────────────────────────────────────────────
+const canvas = document.getElementById("game");
+const ctx    = canvas.getContext("2d");
+canvas.width  = window.innerWidth;
+canvas.height = window.innerHeight;
+
+window.addEventListener("resize", () => {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+// ─── ESTADO ───────────────────────────────────────────────────────────────────
+let keys  = {};
+let scene = "outside"; // "outside" | "inside"
+let savedOutsidePos = { x: 910, y: 600 };
+
+// ─── JOGADOR ──────────────────────────────────────────────────────────────────
+const player = {
+  x: 910, y: 600,
+  w: 28, h: 40,
+  speed: 3, run: 6,
+  moving: false,
+  dir: 1,       // 1 = direita, -1 = esquerda
+  frame: 0,
+  color: "#e53935",   // chapéu vermelho
+  skin:  "#ffcc99",
+  shirt: "#1976d2",
+  pants: "#3e2723",
+  shoes: "#4e342e"
+};
+
+// ─── PORTA ────────────────────────────────────────────────────────────────────
+const door = {
+  x: 960, y: 580,
+  w: 80, h: 100,
+  open: 0, opening: false
+};
+
+// ─── CARROS ───────────────────────────────────────────────────────────────────
+const cars = [
+  { x: 650,  y: 720, color: "#1976d2" },
+  { x: 820,  y: 720, color: "#d32f2f" },
+  { x: 990,  y: 720, color: "#388e3c" }
+];
+
+// ─── ÁRVORES ─────────────────────────────────────────────────────────────────
+const trees = [
+  { x: 100, y: 580 }, { x: 200, y: 620 }, { x: 300, y: 560 },
+  { x: 1350, y: 580 }, { x: 1450, y: 610 }, { x: 1500, y: 560 },
+  { x: 150, y: 750 }, { x: 1400, y: 750 }
+];
+
+// ─── NUVENS ───────────────────────────────────────────────────────────────────
+const clouds = [
+  { x: 200, y: 80, s: 0.4 }, { x: 600, y: 60, s: 0.3 },
+  { x: 1000, y: 90, s: 0.5 }, { x: 1300, y: 70, s: 0.35 }
+];
+
+// ─── LIVROS (posição no interior) ─────────────────────────────────────────────
+const books = [
+  {
+    id: 0, x: 250, y: 380,
+    color: "#e53935",
+    title: "📖 Matemática",
+    content: [
+      "Bem-vindo ao livro de Matemática!",
+      "",
+      "• Adição e Subtração",
+      "• Multiplicação e Divisão",
+      "• Frações e Decimais",
+      "• Geometria Básica",
+      "• Resolução de Problemas",
+      "",
+      "\"A matemática é a linguagem",
+      " com que Deus escreveu",
+      " o universo.\" - Galileu"
+    ],
+    read: false
+  },
+  {
+    id: 1, x: 700, y: 300,
+    color: "#1976d2",
+    title: "📗 Ciências",
+    content: [
+      "Bem-vindo ao livro de Ciências!",
+      "",
+      "• O Sistema Solar",
+      "• Seres Vivos e Ecossistemas",
+      "• Estados da Matéria",
+      "• Energia e Movimento",
+      "• O Corpo Humano",
+      "",
+      "\"A ciência não tem pátria,",
+      " porque o conhecimento",
+      " pertence à humanidade.\"",
+      " - Louis Pasteur"
+    ],
+    read: false
+  },
+  {
+    id: 2, x: 1150, y: 380,
+    color: "#388e3c",
+    title: "📘 Português",
+    content: [
+      "Bem-vindo ao livro de Português!",
+      "",
+      "• Leitura e Interpretação",
+      "• Gramática e Ortografia",
+      "• Produção de Texto",
+      "• Literatura Brasileira",
+      "• Poesia e Prosa",
+      "",
+      "\"A leitura é para a mente",
+      " o que o exercício é",
+      " para o corpo.\"",
+      " - Joseph Addison"
+    ],
+    read: false
+  }
+];
+
+// ─── BALÃO ATIVO ──────────────────────────────────────────────────────────────
+let activeBook   = null;
+let balloonAlpha = 0;
+
+// ─── INPUTS ───────────────────────────────────────────────────────────────────
+document.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; });
+document.addEventListener("keyup",   e => { keys[e.key.toLowerCase()] = false; });
+
+document.querySelectorAll(".btn").forEach(btn => {
+  btn.addEventListener("touchstart", e => { e.preventDefault(); keys[btn.dataset.key] = true; });
+  btn.addEventListener("touchend",   e => { e.preventDefault(); keys[btn.dataset.key] = false; });
+  btn.addEventListener("mousedown",  () => keys[btn.dataset.key] = true);
+  btn.addEventListener("mouseup",    () => keys[btn.dataset.key] = false);
+});
+
+// ─── UPDATE ───────────────────────────────────────────────────────────────────
+function update() {
+  player.moving = false;
+  const speed = keys["shift"] ? player.run : player.speed;
+
+  if (keys["w"] || keys["arrowup"])    { player.y -= speed; player.moving = true; }
+  if (keys["s"] || keys["arrowdown"])  { player.y += speed; player.moving = true; }
+  if (keys["a"] || keys["arrowleft"])  { player.x -= speed; player.moving = true; player.dir = -1; }
+  if (keys["d"] || keys["arrowright"]) { player.x += speed; player.moving = true; player.dir =  1; }
+
+  if (player.moving) player.frame += 0.25;
+
+  // ── Lógica de cena ──
+  if (scene === "outside") {
+    updateOutside();
+  } else {
+    updateInside();
+  }
+}
+
+function updateOutside() {
+  // Limites do mapa
+  player.x = Math.max(20, Math.min(1780, player.x));
+  player.y = Math.max(200, Math.min(830, player.y));
+
+  // Proximidade com a porta
+  const dx = player.x - (door.x + door.w / 2);
+  const dy = player.y - (door.y + door.h);
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  door.opening = dist < 120;
+  if (door.opening && door.open < 1) door.open = Math.min(1, door.open + 0.06);
+  if (!door.opening && door.open > 0) door.open = Math.max(0, door.open - 0.06);
+
+  // Entrar na escola
+  if (
+    door.open >= 0.9 &&
+    player.x > door.x + 5 &&
+    player.x < door.x + door.w - 5 &&
+    player.y > door.y + 30 &&
+    player.y < door.y + door.h + 20
+  ) {
+    savedOutsidePos = { x: player.x, y: player.y };
+    scene = "inside";
+    player.x = 700;
+    player.y = 680;
+    document.getElementById("scene-label").textContent = "🏫 Interior da Escola";
+  }
+}
+
+function updateInside() {
+  // Limites internos
+  player.x = Math.max(60, Math.min(1340, player.x));
+  player.y = Math.max(180, Math.min(720, player.y));
+
+  // Sair pela porta (lado esquerdo-inferior)
+  if (player.y > 700 && player.x > 580 && player.x < 820) {
+    scene = "outside";
+    player.x = savedOutsidePos.x;
+    player.y = savedOutsidePos.y + 10;
+    door.open = 0;
+    document.getElementById("scene-label").textContent = "🌳 Área Externa";
+    activeBook = null;
+    return;
+  }
+
+  // Verificar proximidade com livros
+  let nearBook = null;
+  for (const b of books) {
+    const dx = player.x - (b.x + 20);
+    const dy = player.y - (b.y + 15);
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 110) {
+      nearBook = b;
+      if (!b.read) b.read = true;
+      break;
+    }
+  }
+
+  if (nearBook !== activeBook) {
+    activeBook   = nearBook;
+    balloonAlpha = 0;
+  }
+
+  if (activeBook) {
+    balloonAlpha = Math.min(1, balloonAlpha + 0.05);
+  } else {
+    balloonAlpha = Math.max(0, balloonAlpha - 0.08);
+  }
+}
+
+// ─── DESENHO DO JOGADOR ───────────────────────────────────────────────────────
+function drawPlayer(px, py) {
+  const walk  = player.moving ? Math.sin(player.frame) * 7 : 0;
+  const leg1  =  walk;
+  const leg2  = -walk;
+  const arm1  = -walk;
+  const arm2  =  walk;
+  const d     = player.dir;
+
+  ctx.save();
+  ctx.translate(px, py);
+  if (d === -1) ctx.scale(-1, 1);
+
+  // Sombra
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(0, 22, 14, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pernas
+  ctx.fillStyle = player.pants;
+  ctx.fillRect(-10, 8 + leg1 / 2, 9, 16);
+  ctx.fillRect(1,   8 + leg2 / 2, 9, 16);
+
+  // Sapatos
+  ctx.fillStyle = player.shoes;
+  ctx.fillRect(-12, 20 + leg1 / 2, 11, 6);
+  ctx.fillRect(-1,  20 + leg2 / 2, 11, 6);
+
+  // Corpo (camisa)
+  ctx.fillStyle = player.shirt;
+  ctx.fillRect(-11, -10, 22, 20);
+
+  // Macacão (suspensórios estilo Mario)
+  ctx.fillStyle = player.pants;
+  ctx.fillRect(-9, -10, 7, 14);
+  ctx.fillRect(2,  -10, 7, 14);
+  ctx.fillRect(-9, -10, 18, 5);
+
+  // Botões do macacão
+  ctx.fillStyle = "#ffd54f";
+  ctx.fillRect(-5, -7, 4, 4);
+  ctx.fillRect(1,  -7, 4, 4);
+
+  // Braços
+  ctx.fillStyle = player.skin;
+  ctx.fillRect(-18, -8 + arm1 / 2, 8, 14);
+  ctx.fillRect(10,  -8 + arm2 / 2, 8, 14);
+
+  // Luvas brancas
+  ctx.fillStyle = "white";
+  ctx.fillRect(-19, 4 + arm1 / 2, 9, 6);
+  ctx.fillRect(10,  4 + arm2 / 2, 9, 6);
+
+  // Pescoço
+  ctx.fillStyle = player.skin;
+  ctx.fillRect(-5, -14, 10, 6);
+
+  // Cabeça
+  ctx.fillStyle = player.skin;
+  ctx.beginPath();
+  ctx.roundRect(-11, -30, 22, 20, 4);
+  ctx.fill();
+
+  // Olho
+  ctx.fillStyle = "#222";
+  ctx.fillRect(2, -24, 4, 4);
+
+  // Bigode
+  ctx.fillStyle = "#3e2723";
+  ctx.fillRect(-2, -18, 14, 3);
+
+  // Chapéu
+  ctx.fillStyle = player.color;
+  ctx.fillRect(-13, -32, 26, 6);
+  ctx.fillRect(-9,  -44, 18, 14);
+
+  // Emblema M no chapéu
+  ctx.fillStyle = "white";
+  ctx.font = "bold 9px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText("M", 0, -33);
+
+  ctx.restore();
+}
+
+// ─── DESENHO DA ÁRVORE ────────────────────────────────────────────────────────
+function drawTree(x, y, camX, camY) {
+  const tx = x - camX;
+  const ty = y - camY;
+  // Tronco
+  ctx.fillStyle = "#795548";
+  ctx.fillRect(tx - 8, ty, 16, 40);
+  // Copa
+  ctx.fillStyle = "#2e7d32";
+  ctx.beginPath();
+  ctx.arc(tx, ty - 10, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#388e3c";
+  ctx.beginPath();
+  ctx.arc(tx - 10, ty - 20, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(tx + 12, ty - 18, 20, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// ─── DESENHO DO CARRO ─────────────────────────────────────────────────────────
+function drawCar(car, camX, camY) {
+  const x = car.x - camX;
+  const y = car.y - camY;
+
+  // Sombra
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.fillRect(x + 8, y + 38, 84, 8);
+
+  // Carroceria
+  ctx.fillStyle = car.color;
+  ctx.fillRect(x, y, 100, 38);
+
+  // Teto
+  ctx.fillStyle = darken(car.color, 30);
+  ctx.fillRect(x + 18, y - 22, 64, 26);
+
+  // Vidros
+  ctx.fillStyle = "#b3e5fc";
+  ctx.fillRect(x + 22, y - 19, 26, 18);
+  ctx.fillRect(x + 52, y - 19, 26, 18);
+
+  // Rodas
+  ctx.fillStyle = "#111";
+  ctx.beginPath(); ctx.arc(x + 22, y + 40, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 78, y + 40, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#888";
+  ctx.beginPath(); ctx.arc(x + 22, y + 40, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 78, y + 40, 5, 0, Math.PI * 2); ctx.fill();
+
+  // Faróis
+  ctx.fillStyle = "#fff9c4";
+  ctx.fillRect(x + 2, y + 8, 10, 8);
+  ctx.fillRect(x + 88, y + 8, 10, 8);
+}
+
+function darken(hex, amount) {
+  let r = parseInt(hex.slice(1,3),16);
+  let g = parseInt(hex.slice(3,5),16);
+  let b = parseInt(hex.slice(5,7),16);
+  r = Math.max(0, r - amount);
+  g = Math.max(0, g - amount);
+  b = Math.max(0, b - amount);
+  return `rgb(${r},${g},${b})`;
+}
+
+// ─── DESENHO EXTERNO ──────────────────────────────────────────────────────────
+function drawOutside() {
+  const camX = player.x - canvas.width  / 2;
+  const camY = player.y - canvas.height / 2;
+
+  // Céu degradê
+  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0,   "#87ceeb");
+  sky.addColorStop(0.6, "#b3e5fc");
+  sky.addColorStop(1,   "#e1f5fe");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Sol
+  const sunX = 200 - camX * 0.05;
+  const sunY = 100;
+  ctx.fillStyle = "#fff176";
+  ctx.beginPath(); ctx.arc(sunX, sunY, 38, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ffee58";
+  ctx.beginPath(); ctx.arc(sunX, sunY, 28, 0, Math.PI * 2); ctx.fill();
+  // Raios
+  ctx.strokeStyle = "#fff176";
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(sunX + Math.cos(a) * 42, sunY + Math.sin(a) * 42);
+    ctx.lineTo(sunX + Math.cos(a) * 56, sunY + Math.sin(a) * 56);
+    ctx.stroke();
+  }
+
+  // Nuvens (parallax leve)
+  clouds.forEach(c => {
+    const cx = c.x - camX * 0.15;
+    const cy = c.y;
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.beginPath(); ctx.arc(cx,      cy,      28 * c.s + 20, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + 35, cy - 10, 22 * c.s + 16, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + 65, cy,      20 * c.s + 14, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Grama
+  const grass = ctx.createLinearGradient(0, 600 - camY, 0, 900 - camY);
+  grass.addColorStop(0, "#66bb6a");
+  grass.addColorStop(1, "#388e3c");
+  ctx.fillStyle = grass;
+  ctx.fillRect(0 - camX, 600 - camY, 2000, 500);
+
+  // Faixa de calçada
+  ctx.fillStyle = "#bdbdbd";
+  ctx.fillRect(600 - camX, 680 - camY, 700, 20);
+
+  // Estacionamento
+  ctx.fillStyle = "#546e7a";
+  ctx.fillRect(580 - camX, 700 - camY, 760, 160);
+
+  // Linhas de vaga
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 6]);
+  for (let i = 600; i < 1300; i += 170) {
+    ctx.beginPath();
+    ctx.moveTo(i - camX, 705 - camY);
+    ctx.lineTo(i - camX, 855 - camY);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Carros
+  cars.forEach(c => drawCar(c, camX, camY));
+
+  // Árvores (fundo)
+  trees.forEach(t => drawTree(t.x, t.y, camX, camY));
+
+  // ── ESCOLA ──
+  const sx = 700 - camX;
+  const sy = 280 - camY;
+
+  // Fundação
+  ctx.fillStyle = "#37474f";
+  ctx.fillRect(sx - 10, sy + 390, 620, 20);
+
+  // Corpo principal
+  ctx.fillStyle = "#1565c0";
+  ctx.fillRect(sx, sy, 600, 400);
+
+  // Detalhes de tijolo (linhas horizontais)
+  ctx.strokeStyle = "rgba(0,0,0,0.15)";
+  ctx.lineWidth = 1;
+  for (let ry = sy + 20; ry < sy + 400; ry += 20) {
+    ctx.beginPath(); ctx.moveTo(sx, ry); ctx.lineTo(sx + 600, ry); ctx.stroke();
+  }
+
+  // Telhado triangular
+  ctx.fillStyle = "#b71c1c";
+  ctx.beginPath();
+  ctx.moveTo(sx - 20, sy);
+  ctx.lineTo(sx + 300, sy - 80);
+  ctx.lineTo(sx + 620, sy);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bandeira no topo
+  ctx.fillStyle = "#37474f";
+  ctx.fillRect(sx + 290, sy - 120, 5, 60);
+  ctx.fillStyle = "#ffeb3b";
+  ctx.fillRect(sx + 295, sy - 120, 30, 20);
+  ctx.fillStyle = "#1565c0";
+  ctx.font = "bold 10px Courier New";
+  ctx.fillText("AAA", sx + 297, sy - 106);
+
+  // Janelas
+  [[sx + 80, sy + 60], [sx + 220, sy + 60], [sx + 360, sy + 60], [sx + 500, sy + 60],
+   [sx + 80, sy + 180], [sx + 500, sy + 180]].forEach(([wx, wy]) => {
+    ctx.fillStyle = "#37474f";
+    ctx.fillRect(wx - 4, wy - 4, 88, 78);
+    ctx.fillStyle = "#b3e5fc";
+    ctx.fillRect(wx, wy, 80, 70);
+    // Cruz da janela
+    ctx.fillStyle = "#37474f";
+    ctx.fillRect(wx + 38, wy, 4, 70);
+    ctx.fillRect(wx, wy + 33, 80, 4);
+    // Reflexo
+    ctx.fillStyle = "rgba(255,255,255,0.3)";
+    ctx.fillRect(wx + 4, wy + 4, 30, 20);
+  });
+
+  // Placa da escola
+  ctx.fillStyle = "#ffd54f";
+  ctx.fillRect(sx + 180, sy + 170, 240, 50);
+  ctx.strokeStyle = "#f57f17";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(sx + 180, sy + 170, 240, 50);
+  ctx.fillStyle = "#1a237e";
+  ctx.font = "bold 16px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText("ESCOLA ZELDA AAA", sx + 300, sy + 200);
+  ctx.font = "11px Courier New";
+  ctx.fillText("ULTRA", sx + 300, sy + 215);
+  ctx.textAlign = "left";
+
+  // Janela decorativa redonda (lado direito da porta)
+  const decorWindowX = sx + 395;
+  const decorWindowY = sy + 330;
+  const decorWindowRadius = 32;
+  // Moldura da janela redonda
+  ctx.fillStyle = "#37474f";
+  ctx.beginPath();
+  ctx.arc(decorWindowX, decorWindowY, decorWindowRadius + 4, 0, Math.PI * 2);
+  ctx.fill();
+  // Vidro da janela
+  ctx.fillStyle = "#b3e5fc";
+  ctx.beginPath();
+  ctx.arc(decorWindowX, decorWindowY, decorWindowRadius, 0, Math.PI * 2);
+  ctx.fill();
+  // Divisões da janela (cruz)
+  ctx.strokeStyle = "#37474f";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(decorWindowX - decorWindowRadius, decorWindowY);
+  ctx.lineTo(decorWindowX + decorWindowRadius, decorWindowY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(decorWindowX, decorWindowY - decorWindowRadius);
+  ctx.lineTo(decorWindowX, decorWindowY + decorWindowRadius);
+  ctx.stroke();
+  // Reflexo de luz
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.beginPath();
+  ctx.arc(decorWindowX - 12, decorWindowY - 12, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Porta (com animação de abertura)
+  const px = door.x - camX;
+  const py = door.y - camY;
+
+  // Moldura da porta
+  ctx.fillStyle = "#4e342e";
+  ctx.fillRect(px - 8, py - 8, door.w + 16, door.h + 16);
+
+  // Batente interno
+  ctx.fillStyle = "#3e2723";
+  ctx.fillRect(px, py, door.w, door.h);
+
+  // Folha esquerda da porta
+  const openAmt = door.open;
+  ctx.fillStyle = "#8d6e63";
+  ctx.fillRect(px - (door.w / 2) * openAmt, py, door.w / 2, door.h);
+
+  // Folha direita
+  ctx.fillRect(px + door.w / 2 + (door.w / 2) * openAmt, py, door.w / 2, door.h);
+
+  // Vidro da porta
+  if (openAmt < 0.9) {
+    ctx.fillStyle = `rgba(135,206,250,${0.5 - openAmt * 0.5})`;
+    ctx.fillRect(px + 6 - (door.w / 2) * openAmt, py + 15, door.w / 2 - 12, 50);
+    ctx.fillRect(px + door.w / 2 + 6 + (door.w / 2) * openAmt, py + 15, door.w / 2 - 12, 50);
+  }
+
+  // Maçaneta
+  if (openAmt < 0.5) {
+    ctx.fillStyle = "#ffd54f";
+    ctx.beginPath();
+    ctx.arc(px + door.w / 2 - 8 - (door.w / 2) * openAmt, py + door.h / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px + door.w / 2 + 8 + (door.w / 2) * openAmt, py + door.h / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Degraus
+  ctx.fillStyle = "#90a4ae";
+  ctx.fillRect(px - 20, py + door.h, door.w + 40, 12);
+  ctx.fillRect(px - 10, py + door.h + 10, door.w + 20, 10);
+
+  // Indicador "ENTER" quando porta aberta
+  if (door.open > 0.7) {
+    ctx.fillStyle = `rgba(255,255,100,${door.open * 0.9})`;
+    ctx.font = "bold 13px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("▼ ENTRAR ▼", px + door.w / 2, py - 15);
+    ctx.textAlign = "left";
+  }
+
+  // Jogador (com profundidade)
+  const playerScreenY = player.y - camY;
+  const doorScreenY   = door.y - camY;
+
+  if (player.y < door.y + 20) {
+    drawPlayer(canvas.width / 2, canvas.height / 2);
+    // Frente da escola (sobre o jogador)
+    ctx.fillStyle = "#1565c0";
+    ctx.fillRect(sx, sy + 380, 600, 20);
+  } else {
+    ctx.fillStyle = "#1565c0";
+    ctx.fillRect(sx, sy + 380, 600, 20);
+    drawPlayer(canvas.width / 2, canvas.height / 2);
+  }
+}
+
+// ─── DESENHO DO LIVRO ─────────────────────────────────────────────────────────
+function drawBook(book, highlight) {
+  const bx = book.x;
+  const by = book.y;
+
+  // Sombra
+  ctx.fillStyle = "rgba(0,0,0,0.2)";
+  ctx.fillRect(bx + 4, by + 4, 44, 34);
+
+  // Capa
+  ctx.fillStyle = highlight ? lighten(book.color, 40) : book.color;
+  ctx.fillRect(bx, by, 44, 34);
+
+  // Lombada
+  ctx.fillStyle = darken(book.color, 30);
+  ctx.fillRect(bx, by, 8, 34);
+
+  // Páginas (lateral)
+  ctx.fillStyle = "#fffde7";
+  ctx.fillRect(bx + 8, by + 2, 36, 30);
+
+  // Linhas de texto
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  for (let li = 0; li < 4; li++) {
+    ctx.fillRect(bx + 12, by + 8 + li * 6, 28, 2);
+  }
+
+  // Brilho se lido
+  if (book.read) {
+    ctx.fillStyle = "rgba(255,255,100,0.3)";
+    ctx.fillRect(bx, by, 44, 34);
+    ctx.fillStyle = "#ffd54f";
+    ctx.font = "bold 10px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("✓", bx + 22, by - 6);
+    ctx.textAlign = "left";
+  }
+
+  // Ícone pulsante se próximo
+  if (highlight) {
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 200);
+    ctx.fillStyle = `rgba(255,255,100,${pulse * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(bx + 22, by + 17, 28, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(255,255,100,${pulse})`;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx - 4, by - 4, 52, 42);
+  }
+
+  // Título do livro
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 11px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText(book.title, bx + 22, by + 50);
+  ctx.textAlign = "left";
+}
+
+// ─── BALÃO DE DIÁLOGO ─────────────────────────────────────────────────────────
+function drawBalloon(book) {
+  if (balloonAlpha <= 0) return;
+
+  const bx = book.x;
+  const by = book.y;
+
+  const lines   = book.content;
+  const padding = 16;
+  const lineH   = 20;
+  const bw      = 300;
+  const bh      = lines.length * lineH + padding * 2;
+
+  // Posição do balão (acima do livro, centralizado)
+  let rx = bx + 22 - bw / 2;
+  let ry = by - bh - 30;
+
+  // Manter dentro da tela
+  rx = Math.max(20, Math.min(canvas.width - bw - 20, rx));
+  ry = Math.max(20, ry);
+
+  ctx.save();
+  ctx.globalAlpha = balloonAlpha;
+
+  // Sombra do balão
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.beginPath();
+  ctx.roundRect(rx + 4, ry + 4, bw, bh, 12);
+  ctx.fill();
+
+  // Fundo do balão
+  ctx.fillStyle = "#fffde7";
+  ctx.strokeStyle = book.color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(rx, ry, bw, bh, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cauda do balão (triângulo apontando para o livro)
+  const tailX = Math.max(rx + 20, Math.min(rx + bw - 20, bx + 22));
+  ctx.fillStyle = "#fffde7";
+  ctx.beginPath();
+  ctx.moveTo(tailX - 10, ry + bh);
+  ctx.lineTo(tailX + 10, ry + bh);
+  ctx.lineTo(tailX, ry + bh + 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = book.color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(tailX - 10, ry + bh);
+  ctx.lineTo(tailX, ry + bh + 20);
+  ctx.lineTo(tailX + 10, ry + bh);
+  ctx.stroke();
+
+  // Faixa de título
+  ctx.fillStyle = book.color;
+  ctx.beginPath();
+  ctx.roundRect(rx, ry, bw, 32, [12, 12, 0, 0]);
+  ctx.fill();
+
+  // Título
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 14px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText(lines[0], rx + bw / 2, ry + 21);
+
+  // Conteúdo
+  ctx.fillStyle = "#37474f";
+  ctx.font = "12px Courier New";
+  for (let i = 1; i < lines.length; i++) {
+    const ly = ry + 32 + padding + (i - 1) * lineH;
+    if (lines[i].startsWith("•")) {
+      ctx.fillStyle = book.color;
+      ctx.fillText("•", rx + padding + 4, ly + 12);
+      ctx.fillStyle = "#37474f";
+      ctx.textAlign = "left";
+      ctx.fillText(lines[i].slice(1).trim(), rx + padding + 16, ly + 12);
+    } else if (lines[i].startsWith('"') || lines[i].startsWith(" -")) {
+      ctx.fillStyle = "#5d4037";
+      ctx.font = "italic 11px Courier New";
+      ctx.textAlign = "center";
+      ctx.fillText(lines[i], rx + bw / 2, ly + 12);
+      ctx.font = "12px Courier New";
+    } else {
+      ctx.fillStyle = "#37474f";
+      ctx.textAlign = "center";
+      ctx.fillText(lines[i], rx + bw / 2, ly + 12);
+    }
+  }
+
+  ctx.textAlign = "left";
+  ctx.restore();
+}
+
+function lighten(hex, amount) {
+  let r = parseInt(hex.slice(1,3),16);
+  let g = parseInt(hex.slice(3,5),16);
+  let b = parseInt(hex.slice(5,7),16);
+  r = Math.min(255, r + amount);
+  g = Math.min(255, g + amount);
+  b = Math.min(255, b + amount);
+  return `rgb(${r},${g},${b})`;
+}
+
+// ─── DESENHO INTERIOR ─────────────────────────────────────────────────────────
+function drawInside() {
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Piso
+  const floorGrad = ctx.createLinearGradient(0, H * 0.4, 0, H);
+  floorGrad.addColorStop(0, "#eceff1");
+  floorGrad.addColorStop(1, "#b0bec5");
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Azulejos do piso
+  ctx.strokeStyle = "rgba(0,0,0,0.07)";
+  ctx.lineWidth = 1;
+  for (let tx = 0; tx < W; tx += 80) {
+    ctx.beginPath(); ctx.moveTo(tx, H * 0.4); ctx.lineTo(tx, H); ctx.stroke();
+  }
+  for (let ty = H * 0.4; ty < H; ty += 80) {
+    ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(W, ty); ctx.stroke();
+  }
+
+  // Parede do fundo
+  const wallGrad = ctx.createLinearGradient(0, 0, 0, H * 0.55);
+  wallGrad.addColorStop(0, "#1a237e");
+  wallGrad.addColorStop(1, "#283593");
+  ctx.fillStyle = wallGrad;
+  ctx.fillRect(0, 0, W, H * 0.55);
+
+  // Rodapé
+  ctx.fillStyle = "#37474f";
+  ctx.fillRect(0, H * 0.55 - 10, W, 14);
+
+  // Janelas na parede
+  [[W * 0.15, 60], [W * 0.5, 60], [W * 0.85, 60]].forEach(([wx, wy]) => {
+    ctx.fillStyle = "#37474f";
+    ctx.fillRect(wx - 54, wy - 4, 108, 84);
+    ctx.fillStyle = "#b3e5fc";
+    ctx.fillRect(wx - 50, wy, 100, 76);
+    ctx.fillStyle = "#37474f";
+    ctx.fillRect(wx - 2, wy, 4, 76);
+    ctx.fillRect(wx - 50, wy + 36, 100, 4);
+    // Luz solar
+    ctx.fillStyle = "rgba(255,255,200,0.15)";
+    ctx.fillRect(wx - 50, wy, 100, 76);
+  });
+
+  // Quadro-negro
+  ctx.fillStyle = "#1b5e20";
+  ctx.fillRect(W / 2 - 200, 160, 400, 120);
+  ctx.strokeStyle = "#795548";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(W / 2 - 200, 160, 400, 120);
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.font = "bold 18px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText("BEM-VINDO À ESCOLA!", W / 2, 215);
+  ctx.font = "13px Courier New";
+  ctx.fillText("Aproxime-se dos livros para ler", W / 2, 240);
+  ctx.textAlign = "left";
+
+  // Mesas
+  [[W * 0.2, H * 0.55], [W * 0.5, H * 0.55], [W * 0.8, H * 0.55]].forEach(([mx, my]) => {
+    // Pernas
+    ctx.fillStyle = "#5d4037";
+    ctx.fillRect(mx - 45, my + 20, 10, 50);
+    ctx.fillRect(mx + 35, my + 20, 10, 50);
+    // Tampo
+    ctx.fillStyle = "#8d6e63";
+    ctx.fillRect(mx - 55, my, 110, 22);
+    ctx.fillStyle = "#a1887f";
+    ctx.fillRect(mx - 55, my, 110, 8);
+  });
+
+  // Porta de saída (fundo)
+  const exitX = W / 2 - 50;
+  const exitY = H - 130;
+  ctx.fillStyle = "#4e342e";
+  ctx.fillRect(exitX - 8, exitY - 8, 116, 128);
+  ctx.fillStyle = "#8d6e63";
+  ctx.fillRect(exitX, exitY, 100, 120);
+  ctx.fillStyle = "rgba(135,206,250,0.4)";
+  ctx.fillRect(exitX + 8, exitY + 15, 38, 60);
+  ctx.fillRect(exitX + 54, exitY + 15, 38, 60);
+  ctx.fillStyle = "#ffd54f";
+  ctx.beginPath(); ctx.arc(exitX + 45, exitY + 60, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(exitX + 55, exitY + 60, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 11px Courier New";
+  ctx.textAlign = "center";
+  ctx.fillText("SAÍDA", exitX + 50, exitY - 14);
+  ctx.textAlign = "left";
+
+  // Livros
+  const nearBook = activeBook;
+  books.forEach(b => {
+    // Pedestal do livro
+    ctx.fillStyle = "#5d4037";
+    ctx.fillRect(b.x - 10, b.y + 34, 64, 30);
+    ctx.fillStyle = "#795548";
+    ctx.fillRect(b.x - 14, b.y + 30, 72, 10);
+    drawBook(b, b === nearBook);
+  });
+
+  // Jogador
+  drawPlayer(player.x, player.y);
+
+  // Balão de diálogo
+  const displayBook = activeBook || (balloonAlpha > 0 ? lastActiveBook : null);
+  if (displayBook) drawBalloon(displayBook);
+}
+
+let lastActiveBook = null;
+const _origUpdateInside = updateInside;
+
+// ─── ILUMINAÇÃO ───────────────────────────────────────────────────────────────
+function lighting() {
+  const g = ctx.createRadialGradient(
+    canvas.width / 2, canvas.height / 2, 80,
+    canvas.width / 2, canvas.height / 2, Math.max(canvas.width, canvas.height) * 0.6
+  );
+  g.addColorStop(0, "rgba(0,0,0,0)");
+  g.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// ─── LOOP PRINCIPAL ───────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (scene === "outside") drawOutside();
+  else                     drawInside();
+  lighting();
+}
+
+function loop() {
+  update();
+  // Rastrear último livro ativo para fade-out do balão
+  if (activeBook) lastActiveBook = activeBook;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
